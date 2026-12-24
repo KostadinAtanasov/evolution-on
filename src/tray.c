@@ -1,4 +1,4 @@
-/* Evoution On plugin
+/* Evolution On plugin
  *  Copyright (C) 2008-2012 Lucian Langa <cooly@gnome.eu.org>
  *
  *  This program is free software; you can redistribute it and/or modify
@@ -22,14 +22,6 @@
 
 #include <gtk/gtk.h>
 #include <glib/gi18n.h>
-
-#ifdef HAVE_LIBAPPINDICATOR
-#ifdef HAVE_AYATANA_APPINDICATOR
-#include <libayatana-appindicator/app-indicator.h>
-#else
-#include <libappindicator/app-indicator.h>
-#endif
-#endif
 
 #if EVOLUTION_VERSION < 30704
 #include <e-util/e-config.h>
@@ -58,8 +50,8 @@
 #include <libnotify/notify.h>
 #endif
 
-#include "on_properties.h"
 #include "on_icon.h"
+#include "on_properties.h"
 
 static gboolean startup_visibility_handled = FALSE;
 static struct OnIcon on_icon = ONICON_NEW;
@@ -77,25 +69,7 @@ clear_notification(void)
 	g_clear_pointer(&on_icon.uri, g_free);
 	on_icon.status_count = 0;
 	on_icon.winnotify = FALSE;
-	set_icon(&on_icon, FALSE);
-}
-
-static void
-sync_indicator(gboolean visible)
-{
-#ifdef HAVE_LIBAPPINDICATOR
-	if (on_icon.appindicator) {
-		GtkMenu *menu = app_indicator_get_menu(on_icon.appindicator);
-		GList *items = gtk_container_get_children(GTK_CONTAINER(menu));
-		GtkWidget *item = g_list_nth_data(items, 0);
-
-		if (item)
-			gtk_check_menu_item_set_active(
-				GTK_CHECK_MENU_ITEM(item), visible);
-
-		g_list_free(items);
-	}
-#endif
+	on_icon_set_status(&on_icon, FALSE);
 }
 
 static void
@@ -108,7 +82,7 @@ set_window_visible(gboolean visible)
 		gtk_widget_hide(GTK_WIDGET(on_icon.evo_window));
 	}
 
-	sync_indicator(visible);
+	on_icon_sync_indicator(&on_icon, visible);
 }
 
 static void
@@ -155,13 +129,13 @@ do_properties(GtkMenuItem *item, gpointer user_data)
 {
 	GtkWidget *dialog;
 	GtkWidget *content_area;
-	GtkWidget *settings = get_cfg_widget();
+	GtkWidget *settings = evolution_on_settings_create_widget();
 
 	dialog = gtk_dialog_new_with_buttons(
 		_("Evolution On Preferences"),
 		NULL,
 		GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-		GTK_STOCK_CLOSE, GTK_RESPONSE_CLOSE,
+		_("Close"), GTK_RESPONSE_CLOSE,
 		NULL);
 	content_area = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
 	gtk_container_set_border_width(GTK_CONTAINER(content_area), 12);
@@ -237,10 +211,10 @@ new_notify_status(EMEventTargetFolder *target)
 		message = updated;
 	}
 
-	set_icon(&on_icon, TRUE);
+	on_icon_set_status(&on_icon, TRUE);
 
 #ifdef HAVE_LIBNOTIFY
-	if (is_part_enabled(NOTIF_SCHEMA, CONF_KEY_STATUS_NOTIFICATION)) {
+	if (evolution_on_setting_enabled(NOTIF_SCHEMA, CONF_KEY_STATUS_NOTIFICATION)) {
 		static gboolean notify_initialized = FALSE;
 		GError *error = NULL;
 		gchar *safe_message;
@@ -305,7 +279,7 @@ org_gnome_mail_read_notify(EPlugin *plugin, EMEventTargetMessage *target)
 
 		if (!(flags & CAMEL_MESSAGE_SEEN)
 				&& g_atomic_int_dec_and_test(&on_icon.status_count)) {
-			set_icon(&on_icon, FALSE);
+			on_icon_set_status(&on_icon, FALSE);
 			on_icon.winnotify = FALSE;
 		}
 
@@ -322,19 +296,19 @@ shown_window_cb(GtkWidget *widget, gpointer user_data)
 {
 	if (!startup_visibility_handled) {
 		startup_visibility_handled = TRUE;
-		if (is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDDEN_ON_STARTUP))
+		if (evolution_on_setting_enabled(TRAY_SCHEMA, CONF_KEY_HIDDEN_ON_STARTUP))
 			set_window_visible(FALSE);
 		else
-			sync_indicator(TRUE);
+			on_icon_sync_indicator(&on_icon, TRUE);
 	} else {
-		sync_indicator(TRUE);
+		on_icon_sync_indicator(&on_icon, TRUE);
 	}
 }
 
 static gboolean
 window_state_event(GtkWidget *widget, GdkEventWindowState *event)
 {
-	if (is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_MINIMIZE)
+	if (evolution_on_setting_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_MINIMIZE)
 			&& (event->changed_mask & GDK_WINDOW_STATE_ICONIFIED)
 			&& (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED)) {
 		set_window_visible(FALSE);
@@ -348,7 +322,7 @@ static gboolean
 on_quit_requested(EShell *shell, EShellQuitReason reason, gpointer user_data)
 {
 	if (reason == E_SHELL_QUIT_LAST_WINDOW
-			&& is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_CLOSE)) {
+			&& evolution_on_setting_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_CLOSE)) {
 		e_shell_cancel_quit(shell);
 		set_window_visible(FALSE);
 		clear_notification();
@@ -376,7 +350,7 @@ e_plugin_ui_init(GtkUIManager *ui_manager, EShellView *shell_view)
 		G_CALLBACK(on_quit_requested), NULL);
 
 	if (!on_icon.quit_func)
-		create_icon(&on_icon, do_properties, do_quit, toggle_window);
+		on_icon_create(&on_icon, do_properties, do_quit, toggle_window);
 
 	return TRUE;
 }
@@ -384,5 +358,5 @@ e_plugin_ui_init(GtkUIManager *ui_manager, EShellView *shell_view)
 GtkWidget *
 e_plugin_lib_get_configure_widget(EPlugin *epl)
 {
-	return get_cfg_widget();
+	return evolution_on_settings_create_widget();
 }

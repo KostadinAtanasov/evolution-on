@@ -36,6 +36,15 @@ msgstr "Nowa wiadomość"
 msgid "Evolution On Preferences"
 msgstr "Preferencje Evolution On"
 
+msgid "Close"
+msgstr "Zamknij"
+
+msgid "Properties"
+msgstr "Właściwości"
+
+msgid "Quit"
+msgstr "Zakończ"
+
 msgid "From: %s"
 msgstr "Od: %s"
 

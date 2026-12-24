@@ -30,7 +30,10 @@ plugin_DATA = 					\
 
 plugin_LTLIBRARIES = liborg-gnome-evolution-on.la
 
-liborg_gnome_evolution_on_la_SOURCES = tray.c
+liborg_gnome_evolution_on_la_SOURCES = \
+	tray.c \
+	on_icon.c \
+	on_properties.c
 liborg_gnome_evolution_on_la_CFLAGS=$(libappindicator_CFLAGS)
 liborg_gnome_evolution_on_la_LIBADD = $(LIBNOTIFY_LIBS) $(libappindicator_LIBS)
 liborg_gnome_evolution_on_la_LDFLAGS = -module -avoid-version -rpath $(PLUGIN_INSTALL_DIR)
@@ -47,7 +50,9 @@ convert_DATA = evolution-on.convert
 
 EXTRA_DIST = 	org-gnome-evolution-on.eplug.xml	\
 		$(convert_DATA)                         \
-		$(gsettings_SCHEMAS:.xml=.xml.in)
+		$(gsettings_SCHEMAS:.xml=.xml.in)	\
+		on_icon.h				\
+		on_properties.h
 
 
 BUILT_SOURCES = org-gnome-evolution-on.eplug
