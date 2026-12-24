@@ -31,16 +31,6 @@ EVOLUTION_REQUIRED=3.6.4
 AC_SUBST(LIBGTK_REQUIRED)
 AC_SUBST(EVOLUTION_REQUIRED)
 
-LIBGCONFBRIDGE_CFLAGS=
-LIBGCONFBRIDGE_LIBS=
-PKG_CHECK_MODULES([LIBGCONFBRIDGE], libgconf-bridge, [HAVE_LIBGCONFBRIDGE="yes"], [HAVE_LIBGCONFBRIDGE="no"])
-if test "x$HAVE_LIBGCONFBRIDGE" == "xyes"; then
-	AC_DEFINE(HAVE_LIBGCONFBRIDGE, 1, [libgconf-bridge available])
-	AC_SUBST(HAVE_LIBGCONFBRIDGE)
-fi
-AC_SUBST(LIBGCONFBRIDGE_CFLAGS)
-AC_SUBST(LIBGCONFBRIDGE_LIBS)
-
 EVOLUTIO_PLUGIN_CHECK="evolution-plugin$EVOLUTION_BASE_VERSION_S >= $EVOLUTION_REQUIRED"
 
 if test "$evolution_version_int" -ge "31191"; then
@@ -53,31 +43,20 @@ PKG_CHECK_MODULES(TRAY_EPLUGIN,
    evolution-shell$EVOLUTION_BASE_VERSION_S >= $EVOLUTION_REQUIRED dnl
 ])
 
-libnotify_minimum_version="0.5.1"
-
-dnl ***************
-dnl Libnotify Flags
-dnl ***************
 LIBNOTIFY_CFLAGS=
 LIBNOTIFY_LIBS=
-PKG_CHECK_MODULES([LIBNOTIFY], [libnotify >= $libnotify_minimum_version], [HAVE_LIBNOTIFY="yes"], [HAVE_LIBNOTIFY="no"])
+PKG_CHECK_MODULES([LIBNOTIFY], [libnotify >= 0.5.1],
+  [HAVE_LIBNOTIFY="yes"], [HAVE_LIBNOTIFY="no"])
 if test "x$HAVE_LIBNOTIFY" = "xyes"; then
 	AC_DEFINE(HAVE_LIBNOTIFY, 1, [libnotify available])
-	libnotify="libnotify"
+	LIBNOTIFY_S_VERSION=`$PKG_CONFIG --modversion libnotify`
+	LIBNOTIFY_VERSION=`echo $LIBNOTIFY_S_VERSION | $AWK -F . '{print $1 * 1000000 + $2 * 1000 + $3}'`
 else
-	libnotify=""
+	LIBNOTIFY_VERSION=0
 fi
 AC_SUBST(LIBNOTIFY_CFLAGS)
 AC_SUBST(LIBNOTIFY_LIBS)
-LIBNOTIFY_S_VERSION=`$PKG_CONFIG --modversion libnotify`
-LIBNOTIFY_VERSION=`echo $LIBNOTIFY_S_VERSION|$AWK -F . '{print $1 * 1000000 + $2 * 1000 + $3}'`
 AC_SUBST(LIBNOTIFY_VERSION)
-
-dnl ***********
-dnl GConf stuff
-dnl ***********
-AC_PATH_PROG(GCONFTOOL, gconftool-2, no)
-AM_GCONF_SOURCE_2
 
 dnl ***************
 dnl Libappindicator stuff

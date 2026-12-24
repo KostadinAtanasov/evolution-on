@@ -17,12 +17,6 @@
 	</hook>
 	<hook class="org.gnome.evolution.shell.events:1.0">
 		<event
-			id="upgrade.done"
-			handle="org_gnome_evolution_tray_startup"
-			target="upgrade"/>
-	</hook>
-	<hook class="org.gnome.evolution.shell.events:1.0">
-		<event
 			id="started.done"
 			handle="get_shell"
 			target="shell"/>

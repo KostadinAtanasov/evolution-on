@@ -1,17 +1,17 @@
 <schemalist>
   <schema id="org.gnome.evolution.plugin.evolution-on" path="/org/gnome/evolution/plugin/evolution-on/">
     <key name="hidden-on-startup" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Start Evolution Mail minimized.</summary>
       <description>On startup Evolution Mail will start minimized to tray</description>
     </key>
     <key name="hide-on-minimize" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Hide Evolution Mail on minimize.</summary>
       <description>When pressing minimize button Evolution Mail window is automatically hidden</description>
     </key>
     <key name="hide-on-close" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Hide Evolution Mail on close.</summary>
       <description>When pressing close button Evolution Mail window is automatically hidden</description>
     </key>

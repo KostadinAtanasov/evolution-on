@@ -21,9 +21,11 @@
 #endif
 
 #include <gtk/gtk.h>
-#include <glib.h>
 #include <glib/gi18n.h>
-#include <string.h>
+
+#ifdef HAVE_LIBAPPINDICATOR
+#include <libappindicator/app-indicator.h>
+#endif
 
 #if EVOLUTION_VERSION < 30704
 #include <e-util/e-config.h>
@@ -47,356 +49,280 @@
 #include <mail/em-event.h>
 #include <mail/em-folder-tree.h>
 
-#include <mail/e-mail-reader.h>
-
 #ifdef HAVE_LIBNOTIFY
 #include <libnotify/notify.h>
-#endif
-
-#ifdef HAVE_LIBAPPINDICATOR
-#include <libappindicator/app-indicator.h>
 #endif
 
 #include "on_properties.h"
 #include "on_icon.h"
 
-static gulong show_window_handle = 0;
-static gboolean show_window_cb_called = FALSE;
-struct OnIcon on_icon = ONICON_NEW;
+static gboolean startup_visibility_handled = FALSE;
+static struct OnIcon on_icon = ONICON_NEW;
 
-gboolean
-on_quit_requested(EShell *shell, EShellQuitReason reason, gpointer user_data);
-
-void
-gtkut_window_popup(GtkWidget *window)
-{
-	gint x, y, sx, sy, new_x, new_y;
-
-	g_return_if_fail(window != NULL);
-	g_return_if_fail(gtk_widget_get_window(window) != NULL);
-
-	sx = gdk_screen_width();
-	sy = gdk_screen_height();
-	gdk_window_get_origin(gtk_widget_get_window(window), &x, &y);
-	new_x = x % sx; if (new_x < 0) new_x = 0;
-	new_y = y % sy; if (new_y < 0) new_y = 0;
-	if (new_x != x || new_y != y) {
-		gdk_window_move(gtk_widget_get_window(window), new_x, new_y);
-	}
-	gtk_window_set_skip_taskbar_hint(GTK_WINDOW(window), FALSE);
-	/* make sure the window is rised */
-#ifndef G_OS_WIN32
-	GdkWindow *gwindow = gtk_widget_get_window(GTK_WIDGET(window));
-	guint32 server_time = gdk_x11_get_server_time(gwindow);
-	gtk_window_present_with_time(GTK_WINDOW(window), server_time);
-#else
-	gtk_window_present(GTK_WINDOW(window));
-	/* ensure that the window is displayed at the top */
-	gdk_window_show(gtk_widget_get_window(window));
-#endif
-}
-
-//helper method for toggling used on init for hidden on startup and on tray click
 static void
-toggle_window()
+clear_notification(void)
 {
-	if (gtk_widget_get_visible(GTK_WIDGET(on_icon.evo_window))) {
-		gtk_widget_hide(GTK_WIDGET(on_icon.evo_window));
-	} else {
-		gtk_widget_show(GTK_WIDGET(on_icon.evo_window));
-		gtkut_window_popup(GTK_WIDGET(on_icon.evo_window));
-	}
-
-	if (on_icon.winnotify) {
-		set_icon(&on_icon, FALSE, _(""));
-		on_icon.winnotify = FALSE;
-	}
-}
-
 #ifdef HAVE_LIBNOTIFY
-static gboolean
-notification_callback(gpointer data)
-{
-	struct OnIcon *_onicon = (struct OnIcon*)data;
-	return !notify_notification_show(_onicon->notify, NULL);
-}
+	if (on_icon.notify) {
+		notify_notification_close(on_icon.notify, NULL);
+		g_clear_object(&on_icon.notify);
+	}
 #endif
+
+	g_clear_pointer(&on_icon.uri, g_free);
+	on_icon.status_count = 0;
+	on_icon.winnotify = FALSE;
+	set_icon(&on_icon, FALSE, "");
+}
+
+static void
+sync_indicator(gboolean visible)
+{
+#ifdef HAVE_LIBAPPINDICATOR
+	if (on_icon.appindicator) {
+		GtkMenu *menu = app_indicator_get_menu(on_icon.appindicator);
+		GList *items = gtk_container_get_children(GTK_CONTAINER(menu));
+		GtkWidget *item = g_list_nth_data(items, 0);
+
+		if (item)
+			gtk_check_menu_item_set_active(
+				GTK_CHECK_MENU_ITEM(item), visible);
+
+		g_list_free(items);
+	}
+#endif
+}
+
+static void
+set_window_visible(gboolean visible)
+{
+	if (visible) {
+		gtk_widget_show(GTK_WIDGET(on_icon.evo_window));
+		gtk_window_present(GTK_WINDOW(on_icon.evo_window));
+	} else {
+		gtk_widget_hide(GTK_WIDGET(on_icon.evo_window));
+	}
+
+	sync_indicator(visible);
+}
+
+static void
+select_notified_folder(void)
+{
+	EShellView *shell_view;
+	EShellSidebar *sidebar;
+	EMFolderTree *folder_tree = NULL;
+
+	if (!on_icon.uri)
+		return;
+
+	shell_view = e_shell_window_get_shell_view(on_icon.evo_window, "mail");
+	if (!shell_view)
+		return;
+
+	sidebar = e_shell_view_get_shell_sidebar(shell_view);
+	g_object_get(sidebar, "folder-tree", &folder_tree, NULL);
+	if (folder_tree) {
+		em_folder_tree_set_selected(folder_tree, on_icon.uri, FALSE);
+		g_object_unref(folder_tree);
+	}
+}
+
+static void
+toggle_window(void)
+{
+	gboolean show = !gtk_widget_get_visible(GTK_WIDGET(on_icon.evo_window));
+
+	set_window_visible(show);
+	if (show)
+		select_notified_folder();
+	clear_notification();
+}
 
 static void
 do_quit(GtkMenuItem *item, gpointer user_data)
 {
-	EShell *shell;
-	shell = e_shell_get_default();
-	e_shell_quit(shell, E_SHELL_QUIT_ACTION);
+	e_shell_quit(e_shell_get_default(), E_SHELL_QUIT_ACTION);
 }
 
 static void
 do_properties(GtkMenuItem *item, gpointer user_data)
 {
-	GtkWidget *cfg, *ocfg, *dialog, *vbox, *label, *hbox;
+	GtkWidget *dialog;
 	GtkWidget *content_area;
-	gchar *text;
+	GtkWidget *settings = get_cfg_widget();
 
-	cfg = get_cfg_widget();
-	if (!cfg)
-		return;
-	ocfg = get_original_cfg_widget();
-	if (!ocfg)
-		return;
-
-	text = g_markup_printf_escaped("<span size=\"x-large\">%s</span>",
-			_("Evolution On"));
-
-	vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-	label = gtk_label_new(NULL);
-	gtk_misc_set_alignment(GTK_MISC(label), 0.0, 0.5);
-	gtk_label_set_use_markup(GTK_LABEL(label), TRUE);
-	gtk_label_set_markup(GTK_LABEL(label), text);
-	g_free (text);
-
-	gtk_box_pack_start(GTK_BOX(vbox), label, FALSE, FALSE, 0);
-	gtk_widget_show(label);
-	gtk_widget_show(vbox);
-
-	hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-	label = gtk_label_new("   ");
-	gtk_box_pack_start(GTK_BOX(hbox), label, FALSE, FALSE, 0);
-	gtk_widget_show_all(hbox);
-
-	gtk_box_pack_start(GTK_BOX (vbox), cfg, TRUE, TRUE, 0);
-	gtk_box_pack_start(GTK_BOX (vbox), ocfg, TRUE, TRUE, 0);
-
-	dialog = gtk_dialog_new_with_buttons(_("Mail Notification Properties"),
-			NULL,
-			GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-			GTK_STOCK_CLOSE, GTK_RESPONSE_CLOSE,
-			NULL);
-
+	dialog = gtk_dialog_new_with_buttons(
+		_("Evolution On Preferences"),
+		NULL,
+		GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+		GTK_STOCK_CLOSE, GTK_RESPONSE_CLOSE,
+		NULL);
 	content_area = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
-
-	gtk_container_add(GTK_CONTAINER(content_area), vbox);
-	gtk_container_set_border_width(GTK_CONTAINER (vbox), 10);
-	gtk_widget_set_size_request(dialog, 400, -1);
-	g_signal_connect_swapped(dialog, "response",
-			G_CALLBACK(gtk_widget_destroy), dialog);
+	gtk_container_set_border_width(GTK_CONTAINER(content_area), 12);
+	gtk_container_add(GTK_CONTAINER(content_area), settings);
+	gtk_widget_show(settings);
+	g_signal_connect_swapped(
+		dialog, "response", G_CALLBACK(gtk_widget_destroy), dialog);
 	gtk_widget_show(dialog);
+}
+
+static void
+new_notify_status(EMEventTargetFolder *target)
+{
+	EShell *shell = e_shell_get_default();
+	EShellBackend *shell_backend;
+	EMailBackend *backend;
+	EMailSession *session;
+	ESourceRegistry *registry;
+	ESource *source;
+	CamelStore *store = NULL;
+	gchar *folder_name = NULL;
+	gchar *display_folder;
+	gchar *message;
+	const gchar *source_name = NULL;
+	const gchar *uid;
+
+	g_clear_pointer(&on_icon.uri, g_free);
+	on_icon.uri = g_strdup(target->folder_name);
+
+	uid = camel_service_get_uid(CAMEL_SERVICE(target->store));
+	registry = e_shell_get_registry(shell);
+	source = e_source_registry_ref_source(registry, uid);
+	if (source) {
+		source_name = e_source_get_display_name(source);
+	}
+
+	shell_backend = e_shell_get_backend_by_name(shell, "mail");
+	backend = E_MAIL_BACKEND(shell_backend);
+	session = e_mail_backend_get_session(backend);
+	e_mail_folder_uri_parse(CAMEL_SESSION(session), target->folder_name,
+		&store, &folder_name, NULL);
+
+	if (source_name && folder_name)
+		display_folder = g_strdup_printf("%s/%s", source_name, folder_name);
+	else
+		display_folder = g_strdup(folder_name ? folder_name : target->folder_name);
+
+	g_clear_object(&source);
+	g_clear_object(&store);
+	g_free(folder_name);
+
+	on_icon.status_count = target->new;
+	message = g_strdup_printf(
+		ngettext("You have received %d new message\nin %s.",
+			"You have received %d new messages\nin %s.",
+			on_icon.status_count),
+		on_icon.status_count, display_folder);
+	g_free(display_folder);
+
+	if (target->msg_sender) {
+		gchar *line = g_strdup_printf(_("From: %s"), target->msg_sender);
+		gchar *updated = g_strconcat(message, "\n", line, NULL);
+		g_free(line);
+		g_free(message);
+		message = updated;
+	}
+
+	if (target->msg_subject) {
+		gchar *line = g_strdup_printf(_("Subject: %s"), target->msg_subject);
+		gchar *updated = g_strconcat(message, "\n", line, NULL);
+		g_free(line);
+		g_free(message);
+		message = updated;
+	}
+
+	set_icon(&on_icon, TRUE, message);
+
+#ifdef HAVE_LIBNOTIFY
+	if (is_part_enabled(NOTIF_SCHEMA, CONF_KEY_STATUS_NOTIFICATION)) {
+		static gboolean notify_initialized = FALSE;
+		GError *error = NULL;
+		gchar *safe_message;
+
+		if (!notify_initialized) {
+			notify_initialized = notify_init("evolution-mail-notification");
+		}
+
+		if (notify_initialized) {
+			if (on_icon.notify) {
+				notify_notification_close(on_icon.notify, NULL);
+				g_clear_object(&on_icon.notify);
+			}
+
+			safe_message = g_markup_escape_text(message, -1);
+#if LIBNOTIFY_VERSION < 7000
+			on_icon.notify = notify_notification_new(
+				_("New email"), safe_message, "mail-unread", NULL);
+#else
+			on_icon.notify = notify_notification_new(
+				_("New email"), safe_message, "mail-unread");
+#endif
+			notify_notification_set_urgency(
+				on_icon.notify, NOTIFY_URGENCY_NORMAL);
+			notify_notification_set_timeout(
+				on_icon.notify, NOTIFY_EXPIRES_DEFAULT);
+			if (!notify_notification_show(on_icon.notify, &error)) {
+				g_warning("Could not show new-mail notification: %s",
+					error ? error->message : "unknown error");
+				g_clear_error(&error);
+			}
+			g_free(safe_message);
+		} else {
+			g_warning("Could not initialize desktop notifications");
+		}
+	}
+#endif
+
+	on_icon.winnotify = TRUE;
+	g_free(message);
+}
+
+void
+org_gnome_evolution_on_folder_changed(EPlugin *plugin,
+		EMEventTargetFolder *target)
+{
+	if (target->new > 0)
+		new_notify_status(target);
+}
+
+void
+org_gnome_mail_read_notify(EPlugin *plugin, EMEventTargetMessage *target)
+{
+	CamelMessageInfo *info;
+
+	if (g_atomic_int_get(&on_icon.status_count) == 0)
+		return;
+
+	info = camel_folder_get_message_info(target->folder, target->uid);
+	if (info) {
+		guint flags = camel_message_info_get_flags(info);
+
+		if (!(flags & CAMEL_MESSAGE_SEEN)
+				&& g_atomic_int_dec_and_test(&on_icon.status_count)) {
+			set_icon(&on_icon, FALSE, "");
+			on_icon.winnotify = FALSE;
+		}
+
+#if EVOLUTION_VERSION < 31192
+		camel_folder_free_message_info(target->folder, info);
+#else
+		g_clear_object(&info);
+#endif
+	}
 }
 
 static void
 shown_window_cb(GtkWidget *widget, gpointer user_data)
 {
-	if (!show_window_cb_called) {
-		if (is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDDEN_ON_STARTUP)) {
-#ifdef HAVE_LIBAPPINDICATOR
-			GtkMenu *menu = app_indicator_get_menu(on_icon.appindicator);
-			GList *items = gtk_container_get_children(GTK_CONTAINER(menu));
-			GtkWidget *item = g_list_nth_data(items, 0);
-			gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), FALSE);
-#else /* !HAVE_LIBAPPINDICATOR */
-			on_icon.toggle_window_func();
-#endif /* HAVE_LIBAPPINDICATOR */
-		}
-		show_window_cb_called = TRUE;
+	if (!startup_visibility_handled) {
+		startup_visibility_handled = TRUE;
+		if (is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDDEN_ON_STARTUP))
+			set_window_visible(FALSE);
+		else
+			sync_indicator(TRUE);
 	} else {
-#ifdef HAVE_LIBAPPINDICATOR
-			/*
-			 * Make sure indicator has proper state no matter how we are shown.
-			 * We could be shown by user clicking Evolution icon in her
-			 * launcher when we are hiding it, in which case this is the only
-			 * place we could set the indicator shown state to TRUE.
-			 */
-			GtkMenu *menu = app_indicator_get_menu(on_icon.appindicator);
-			GList *items = gtk_container_get_children(GTK_CONTAINER(menu));
-			GtkWidget *item = g_list_nth_data(items, 0);
-			if (!gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(item))) {
-				on_icon.external_shown = TRUE;
-				gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), TRUE);
-			}
-#endif /* HAVE_LIBAPPINDICATOR */
-	}
-}
-
-static GStaticMutex mlock = G_STATIC_MUTEX_INIT;
-
-#ifdef HAVE_LIBNOTIFY
-/* Function to check if actions are supported by the notification daemon */
-static gboolean
-can_support_actions()
-{
-	static gboolean supports_actions = FALSE;
-	static gboolean have_checked = FALSE;
-	if (!have_checked) {
-		GList *caps = NULL;
-		GList *c;
-		have_checked = TRUE;
-		caps = notify_get_server_caps();
-		if (caps != NULL) {
-			for (c = caps; c != NULL; c = c->next) {
-				if (strcmp((gchar *)c->data, "actions") == 0) {
-					supports_actions = TRUE;
-					break;
-				}
-			}
-		}
-
-		g_list_foreach(caps, (GFunc)g_free, NULL);
-		g_list_free(caps);
-	}
-	return supports_actions;
-}
-#endif
-
-static void
-new_notify_status(EMEventTargetFolder *t, struct OnIcon *_onicon)
-{
-	gchar *msg;
-
-	EShell *shell = e_shell_get_default();
-	CamelStore *store;
-	gchar *folder_name;
-	EMailBackend *backend;
-	EMailSession *session;
-	EShellBackend *shell_backend;
-
-	_onicon->uri = g_strdup(t->folder_name);
-
-	ESource *source = NULL;
-		ESourceRegistry *registry;
-	const gchar *name;
-
-	const gchar *uid;
-
-	uid = camel_service_get_uid(CAMEL_SERVICE(t->store));
-	registry = e_shell_get_registry(shell);
-	source = e_source_registry_ref_source(registry,uid);
-	name = e_source_get_display_name(source);
-
-	shell_backend = e_shell_get_backend_by_name(shell, "mail");
-
-	backend = E_MAIL_BACKEND(shell_backend);
-	session = e_mail_backend_get_session(backend);
-
-	e_mail_folder_uri_parse (CAMEL_SESSION(session), t->folder_name,
-			&store, &folder_name, NULL);
-
-	if (name != NULL)
-		folder_name = g_strdup_printf("%s/%s", name, folder_name);
-	else
-		folder_name = g_strdup(folder_name);
-
-	_onicon->status_count = t->new;
-
-	/* Translators: '%d' is the count of mails received
-	 * and '%s' is the name of the folder
-	 */
-	msg = g_strdup_printf(ngettext(
-			"You have received %d new message\nin %s.",
-		"	You have received %d new messages\nin %s.",
-			_onicon->status_count), _onicon->status_count, folder_name);
-
-	g_free(folder_name);
-	if (t->msg_sender) {
-		gchar *tmp, *str;
-
-		/* Translators: "From:" is preceding a new mail
-		 * sender address, like "From: user@example.com"
-		 */
-		str = g_strdup_printf(_("From: %s"), t->msg_sender);
-		tmp = g_strconcat(msg, "\n", str, NULL);
-
-		g_free(msg);
-		g_free(str);
-		msg = tmp;
-	}
-	if (t->msg_subject) {
-		gchar *tmp, *str;
-
-		/* Translators: "Subject:" is preceding a new mail
-		 * subject, like "Subject: It happened again"
-		 */
-		str = g_strdup_printf(_("Subject: %s"), t->msg_subject);
-		tmp = g_strconcat(msg, "\n", str, NULL);
-
-		g_free(msg);
-		g_free(str);
-		msg = tmp;
-	}
-
-	set_icon(_onicon, TRUE, msg);
-
-#ifdef HAVE_LIBNOTIFY
-	/* Now check whether we're supposed to send notifications */
-	if (is_part_enabled(NOTIF_SCHEMA, CONF_KEY_STATUS_NOTIFICATION)) {
-		gchar *safetext;
-
-		safetext = g_markup_escape_text(msg, strlen(msg));
-		//don't let the notification pile-up on the notification tray
-		if (_onicon->notify)
-			notify_notification_close(_onicon->notify, NULL);
-		if (!notify_init("evolution-mail-notification"))
-			fprintf(stderr,"notify init error");
-
-#if (LIBNOTIFY_VERSION < 7000)
-		_onicon->notify  = notify_notification_new(_("New email"), safetext,
-				"mail-unread", NULL);
-		notify_notification_attach_to_status_icon(_onicon->notify, tray_icon);
-#else /* !(LIBNOTIFY_VERSION < 7000) */
-		_onicon->notify  = notify_notification_new(_("New email"), safetext,
-				"mail-unread");
-#endif /* (LIBNOTIFY_VERSION < 7000) */
-
-		/* Check if actions are supported */
-		if (can_support_actions()) {
-			notify_notification_set_urgency(_onicon->notify,
-					NOTIFY_URGENCY_NORMAL);
-			notify_notification_set_timeout(_onicon->notify,
-					NOTIFY_EXPIRES_DEFAULT);
-			g_timeout_add(500, notification_callback, &on_icon);
-		}
-		g_free(safetext);
-	}
-#endif /* HAVE_LIBNOTIFY */
-	_onicon->winnotify = TRUE;
-
-	g_free(msg);
-}
-
-void
-org_gnome_evolution_tray_startup(void *ep)
-{
-	if (!on_icon.quit_func)
-		create_icon(&on_icon, do_properties, do_quit, toggle_window);
-}
-
-void
-org_gnome_evolution_on_folder_changed(EPlugin *ep, EMEventTargetFolder *t)
-{
-	/* TODO:
-	 * try to update state according what is changed in the folder. Note -
-	 * getting the folder may block...
-	 */
-	if (t->new > 0)
-		new_notify_status(t, &on_icon);
-}
-
-void
-org_gnome_mail_read_notify(EPlugin *ep, EMEventTargetMessage *t)
-{
-	if (g_atomic_int_compare_and_exchange(&on_icon.status_count, 0, 0))
-		return;
-
-	CamelMessageInfo *info = camel_folder_get_message_info(t->folder, t->uid);
-	if (info) {
-		guint flags = camel_message_info_get_flags(info);
-		if (!(flags & CAMEL_MESSAGE_SEEN)) {
-			if (g_atomic_int_dec_and_test(&on_icon.status_count))
-				set_icon(&on_icon, FALSE, _(""));
-		}
-#if EVOLUTION_VERSION < 31192
-		camel_folder_free_message_info(t->folder, info);
-#else
-		g_clear_object(&info);
-#endif
+		sync_indicator(TRUE);
 	}
 }
 
@@ -404,39 +330,25 @@ static gboolean
 window_state_event(GtkWidget *widget, GdkEventWindowState *event)
 {
 	if (is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_MINIMIZE)
-			&& (event->changed_mask == GDK_WINDOW_STATE_ICONIFIED)) {
-
-		if (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) {
-#ifdef HAVE_LIBAPPINDICATOR
-			GtkMenu *menu = app_indicator_get_menu(on_icon.appindicator);
-			GList *items = gtk_container_get_children(GTK_CONTAINER(menu));
-			GtkWidget *item = g_list_nth_data(items, 0);
-			gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), FALSE);
-#else /* !HAVE_LIBAPPINDICATOR */
-			on_icon.toggle_window_func();
-#endif /* HAVE_LIBAPPINDICATOR */
-		} else {
-			gtk_window_deiconify(GTK_WINDOW(widget));
-		}
+			&& (event->changed_mask & GDK_WINDOW_STATE_ICONIFIED)
+			&& (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED)) {
+		set_window_visible(FALSE);
+		clear_notification();
 	}
+
 	return FALSE;
 }
 
-gboolean
+static gboolean
 on_quit_requested(EShell *shell, EShellQuitReason reason, gpointer user_data)
 {
-	if(is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_CLOSE)
-			&& (reason == E_SHELL_QUIT_LAST_WINDOW)) {
-		e_shell_cancel_quit(e_shell_get_default());
-#ifdef HAVE_LIBAPPINDICATOR
-	GtkMenu *menu = app_indicator_get_menu(on_icon.appindicator);
-	GList *items = gtk_container_get_children(GTK_CONTAINER(menu));
-	GtkWidget *item = g_list_nth_data(items, 0);
-	gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), FALSE);
-#else /* !HAVE_LIBAPPINDICATOR */
-		on_icon.toggle_window_func();
-#endif /* HAVE_LIBAPPINDICATOR */
+	if (reason == E_SHELL_QUIT_LAST_WINDOW
+			&& is_part_enabled(TRAY_SCHEMA, CONF_KEY_HIDE_ON_CLOSE)) {
+		e_shell_cancel_quit(shell);
+		set_window_visible(FALSE);
+		clear_notification();
 	}
+
 	return TRUE;
 }
 
@@ -445,14 +357,14 @@ e_plugin_ui_init(GtkUIManager *ui_manager, EShellView *shell_view)
 {
 	on_icon.evo_window = e_shell_view_get_shell_window(shell_view);
 
-	show_window_handle = g_signal_connect(G_OBJECT(on_icon.evo_window),
-			"show", G_CALLBACK(shown_window_cb), &on_icon);
-
-	g_signal_connect(G_OBJECT(on_icon.evo_window), "window-state-event",
-			G_CALLBACK(window_state_event), NULL);
-
-	g_signal_connect(G_OBJECT(e_shell_get_default()), "quit-requested",
-			G_CALLBACK(on_quit_requested), NULL);
+	g_signal_connect(
+		on_icon.evo_window, "show", G_CALLBACK(shown_window_cb), NULL);
+	g_signal_connect(
+		on_icon.evo_window, "window-state-event",
+		G_CALLBACK(window_state_event), NULL);
+	g_signal_connect(
+		e_shell_get_default(), "quit-requested",
+		G_CALLBACK(on_quit_requested), NULL);
 
 	if (!on_icon.quit_func)
 		create_icon(&on_icon, do_properties, do_quit, toggle_window);
