@@ -360,6 +360,10 @@ on_quit_requested(EShell *shell, EShellQuitReason reason, gpointer user_data)
 gboolean
 e_plugin_ui_init(GtkUIManager *ui_manager, EShellView *shell_view)
 {
+	bindtextdomain(GETTEXT_PACKAGE, LOCALEDIR);
+	bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
+	textdomain(GETTEXT_PACKAGE);
+
 	on_icon.evo_window = e_shell_view_get_shell_window(shell_view);
 
 	g_signal_connect(

@@ -74,7 +74,7 @@ AC_SUBST([libappindicator_CFLAGS])
 AC_SUBST([libappindicator_LIBS])
 
 dnl Internationalisation stuff
-ALL_LINGUAS="en"
+ALL_LINGUAS="en pl"
 
 GETTEXT_PACKAGE=evolution-on
 AC_SUBST(GETTEXT_PACKAGE)

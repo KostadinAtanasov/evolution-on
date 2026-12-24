@@ -1,0 +1,4 @@
+src/tray.c
+src/on_icon.h
+src/on_properties.h
+src/org-gnome-evolution-on.eplug.xml
