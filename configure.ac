@@ -61,7 +61,14 @@ AC_SUBST(LIBNOTIFY_VERSION)
 dnl ***************
 dnl Libappindicator stuff
 dnl ***************
-PKG_CHECK_MODULES([libappindicator], [appindicator3-0.1])
+PKG_CHECK_MODULES([libappindicator], [appindicator3-0.1], [], [
+	PKG_CHECK_MODULES([libappindicator], [ayatana-appindicator3-0.1], [
+		AC_DEFINE(HAVE_AYATANA_APPINDICATOR, 1,
+			[Ayatana AppIndicator headers are in a namespaced directory])
+	], [
+		AC_MSG_ERROR([AppIndicator development files not found. Install libayatana-appindicator3-dev or libappindicator3-dev.])
+	])
+])
 AC_DEFINE(HAVE_LIBAPPINDICATOR, 1, [libappindicator available])
 AC_SUBST([libappindicator_CFLAGS])
 AC_SUBST([libappindicator_LIBS])

@@ -24,7 +24,11 @@
 #include <glib/gi18n.h>
 
 #ifdef HAVE_LIBAPPINDICATOR
+#ifdef HAVE_AYATANA_APPINDICATOR
+#include <libayatana-appindicator/app-indicator.h>
+#else
 #include <libappindicator/app-indicator.h>
+#endif
 #endif
 
 #if EVOLUTION_VERSION < 30704

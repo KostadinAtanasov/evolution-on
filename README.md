@@ -1,35 +1,38 @@
 # Evolution On
 
-Evolution On is an Evolution plugin that keeps the application running in the
-background and lets you control its window from the system tray.
+Evolution On keeps Evolution running in the background. It hides the window
+when Evolution starts, is minimized, or is closed. Use the AppIndicator tray
+menu to show the window again or quit Evolution.
 
-## What it does
+The indicator changes to its attention state when new mail arrives. If
+`libnotify` is installed, Evolution On can also show a desktop notification.
 
-- Hides the Evolution window after it is first shown during startup.
-- Hides the window when it is minimized or closed.
-- Keeps Evolution running when the window is hidden. Use the tray icon to show
-  the window again, or choose **Quit** to exit the application.
-- Marks the tray icon when new mail arrives and shows a desktop notification
-  when `libnotify` is available and mail popups are enabled.
-- Lets you change the three window-hiding options from the icon's
-  **Properties** menu.
+## Install dependencies
 
-All three options are enabled by default.
+On Debian or Ubuntu, install the build tools, Evolution headers, AppIndicator
+library, and Ubuntu's GNOME Shell AppIndicator integration:
 
-## Requirements
+```sh
+sudo apt update
+sudo apt install build-essential autoconf automake libtool intltool \
+  gnome-common pkg-config libgtk-3-dev evolution-dev \
+  libayatana-appindicator3-dev libnotify-dev \
+  gnome-shell-extension-appindicator
+```
 
-The plugin uses Evolution's legacy EPlugin interface and GTK 3. It must be
-built against an Evolution version that still provides that interface.
-You also need a C compiler, `pkg-config`, Autotools, `intltool`, `gnome-common`,
-the GTK 3 and Evolution development files, and the AppIndicator development
-files that provide `appindicator3-0.1`. AppIndicator is required. `libnotify`
-is optional; without it, new mail is still indicated by the tray icon.
-On Ubuntu, the AppIndicator development package is `libayatana-appindicator3-dev`.
+The GNOME extension is named **AppIndicator and KStatusNotifierItem Support**
+and displays indicators; it is not the library used to compile this plugin.
+The development package above provides that library. `configure` also accepts
+the classic `appindicator3-0.1` development package if it is installed instead.
+
+Ubuntu normally enables its AppIndicator GNOME Shell extension by default. If
+the tray icon does not appear, enable **AppIndicator and KStatusNotifierItem
+Support** in the **Extensions** application and log out and back in. No
+additional tray or Quick Settings extension is required.
 
 ## Build and install
 
-Install the build dependencies for your distribution, then run these commands
-from the repository directory:
+From the repository directory, run:
 
 ```sh
 ./autogen.sh
@@ -38,45 +41,22 @@ make
 sudo make install
 ```
 
-The configure step detects Evolution's plugin directory automatically and
-prints it at the end. `make install` installs the plugin in that detected
-directory; there is no plugin-directory selection option.
+The installer automatically detects Evolution's plugin directory. The
+`configure` output prints the directory used; no plugin path needs to be
+selected.
 
-If `libnotify` development files are installed, desktop notifications are
-built in; the **Properties** menu controls whether they are shown.
+Restart Evolution and enable **Evolution On** in **Edit → Plugins**.
 
-After installation, restart Evolution, open **Edit → Plugins**, and enable
-**Evolution On**. The menu name may vary by Evolution version. If the plugin
-does not appear, check that the `.eplug` file and shared library were installed
-in the directory reported by `./configure`, and that your Evolution version
-still supports EPlugin.
+## Use
 
-## Usage
+The tray menu lets you show or hide Evolution, open **Properties**, or choose
+**Quit**. All three hide options are enabled by default and can be changed in
+**Properties**. Hiding or closing the window leaves Evolution running.
 
-The plugin publishes its tray icon using Ubuntu AppIndicator. The icon can be
-shown in GNOME's top bar with an AppIndicator-compatible GNOME Shell extension.
-To place tray icons in Quick Settings like Steam, install and enable
-[Quick Settings Tray](https://github.com/soltros/quick-settings-tray), then
-open the Quick Settings menu and use its **System Tray** section. That
-extension currently requires GNOME Shell 50 or 51. Disable other
-AppIndicator/StatusNotifier tray extensions first; only one extension can
-provide the tray watcher at a time.
+When new mail arrives, the AppIndicator icon switches to its attention state.
+Selecting the indicator opens Evolution and selects the folder that received
+the latest message. Desktop notifications are also available when supported
+and enabled in **Properties**.
 
-To install Quick Settings Tray from its source repository, follow its
-installation steps:
-
-```sh
-python3 scripts/pack.py
-gnome-extensions install --force dist/quick-settings-tray@soltros.zip
-```
-
-Log out and back in so GNOME Shell discovers the extension, then enable it:
-
-```sh
-gnome-extensions enable quick-settings-tray@soltros
-```
-
-Select **Show Evolution** to show or hide the window. After a new-mail alert,
-selecting the icon also opens the mail view and selects the folder that
-received the latest message. Use **Properties** to change the hide settings or
-choose **Quit** to exit. Hiding or closing the window does not exit Evolution.
+This plugin requires an Evolution version that still supports the legacy
+EPlugin interface.
