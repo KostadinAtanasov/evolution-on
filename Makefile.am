@@ -5,6 +5,7 @@ SUBDIRS = src
 ## But there is no harm in it, and you probably should.
 
 EXTRA_DIST = \
+	README.md		\
 	autogen.sh		\
 	intltool-extract.in	\
 	intltool-merge.in	\

@@ -47,6 +47,7 @@
 #endif
 
 #include <mail/em-event.h>
+#include <mail/e-mail-backend.h>
 #include <mail/em-folder-tree.h>
 
 #ifdef HAVE_LIBNOTIFY
