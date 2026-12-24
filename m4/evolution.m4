@@ -76,19 +76,15 @@ MINOR_VERSION="$(echo $EVOLUTION_VERSION|cut -d. -f2|$AWK -F . '{print 1000 * [$
 AC_SUBST(MINOR_VERSION)
 
 dnl Evolution plugin install directory
-AC_ARG_WITH(plugin-install-dir, [  --with-plugin-install-dir=PATH path to evolution plugin directory])
-if test "x$with_plugin_install_dir" = "x"; then
-	if test "$evolution_version_int" -ge "031191"; then
-		PLUGIN_INSTALL_DIR=`$PKG_CONFIG --variable=plugindir evolution-shell$EVOLUTION_BASE_VERSION_S`
-		if test "x$PLUGIN_INSTALL_DIR" = "x"; then
-			PLUGIN_INSTALL_DIR=`$PKG_CONFIG --variable=privlibdir evolution-shell$EVOLUTION_BASE_VERSION_S`/plugins
-		fi
-	else
-		PLUGIN_INSTALL_DIR=`$PKG_CONFIG --variable=plugindir evolution-plugin$EVOLUTION_BASE_VERSION_S`
-		if test "x$PLUGIN_INSTALL_DIR" = "x"; then
-			AC_MSG_ERROR(Unable to find plugin directory)
-			break;
-		fi
+if test "$evolution_version_int" -ge "031191"; then
+	PLUGIN_INSTALL_DIR=`$PKG_CONFIG --variable=plugindir evolution-shell$EVOLUTION_BASE_VERSION_S`
+	if test "x$PLUGIN_INSTALL_DIR" = "x"; then
+		PLUGIN_INSTALL_DIR=`$PKG_CONFIG --variable=privlibdir evolution-shell$EVOLUTION_BASE_VERSION_S`/plugins
+	fi
+else
+	PLUGIN_INSTALL_DIR=`$PKG_CONFIG --variable=plugindir evolution-plugin$EVOLUTION_BASE_VERSION_S`
+	if test "x$PLUGIN_INSTALL_DIR" = "x"; then
+		AC_MSG_ERROR(Unable to find plugin directory)
 	fi
 fi
 AC_SUBST(PLUGIN_INSTALL_DIR)

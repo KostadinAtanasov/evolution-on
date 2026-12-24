@@ -73,7 +73,7 @@ clear_notification(void)
 	g_clear_pointer(&on_icon.uri, g_free);
 	on_icon.status_count = 0;
 	on_icon.winnotify = FALSE;
-	set_icon(&on_icon, FALSE, "");
+	set_icon(&on_icon, FALSE);
 }
 
 static void
@@ -233,7 +233,7 @@ new_notify_status(EMEventTargetFolder *target)
 		message = updated;
 	}
 
-	set_icon(&on_icon, TRUE, message);
+	set_icon(&on_icon, TRUE);
 
 #ifdef HAVE_LIBNOTIFY
 	if (is_part_enabled(NOTIF_SCHEMA, CONF_KEY_STATUS_NOTIFICATION)) {
@@ -301,7 +301,7 @@ org_gnome_mail_read_notify(EPlugin *plugin, EMEventTargetMessage *target)
 
 		if (!(flags & CAMEL_MESSAGE_SEEN)
 				&& g_atomic_int_dec_and_test(&on_icon.status_count)) {
-			set_icon(&on_icon, FALSE, "");
+			set_icon(&on_icon, FALSE);
 			on_icon.winnotify = FALSE;
 		}
 
